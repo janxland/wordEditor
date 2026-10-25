@@ -112,26 +112,19 @@ function appendText(parent: XEl, text: string): void {
 }
 
 /**
- * begin → instrText → separate → 缓存结果 → end，全放在同一个 run 里（Word 认这种最简写法）。
+ * 以 fldSimple 写域，缓存结果放内部 run。
  *
  * cached 是域的缓存结果：不更新域的查看器（预览/WPS 兼容模式）显示的值。"一键成品"
  * 要求缓存值本身就是正确值——`= NUMPAGES - K` 公式域由 calibrateFieldCache 回填。
+ * 不用 fldChar 复杂域：实测（2026-10-25）LibreOffice 无头导出**不计算**页眉页脚里的
+ * fldChar 复杂域、直接回显缓存，导致每页页码一样；fldSimple 的 PAGE 会被正常计算。
  */
 function appendField(parent: XEl, instruction: string, cached = '1'): void {
-  const run = addEl(parent, 'w:r');
+  const fld = addEl(parent, 'w:fldSimple');
+  setAttr(fld, 'w:instr', ` ${instruction} `);
+  const run = addEl(fld, 'w:r');
   run.appendChild(runProperties(run.ownerDocument));
-
-  const begin = addEl(run, 'w:fldChar');
-  setAttr(begin, 'w:fldCharType', 'begin');
-  setAttr(begin, 'w:dirty', 'true');
-
-  const instr = addEl(run, 'w:instrText');
-  setAttr(instr, 'xml:space', 'preserve');
-  setText(instr, ` ${instruction} `);
-
-  setAttr(addEl(run, 'w:fldChar'), 'w:fldCharType', 'separate');
   setText(addEl(run, 'w:t'), cached);
-  setAttr(addEl(run, 'w:fldChar'), 'w:fldCharType', 'end');
 }
 
 // ───────────── 公式域缓存校准（一键成品：打开即正确，无需更新域） ─────────────
@@ -151,26 +144,29 @@ const NUMPAGES_FIELD_RE = /^(?:=\s*NUMPAGES\s*-\s*(\d+)|NUMPAGES)$/;
  * 回填为 totalPages - K / totalPages。Word/WPS 更新域后的重算结果与缓存一致；不更新域
  * 的查看器也显示正确页数。返回回填的域个数。等价 Python 的 _calibrate_part。
  */
+/**
+ * 把 header/footer 部件里 NUMPAGES 类域（`= NUMPAGES - K` 或纯 NUMPAGES）的缓存结果
+ * 回填为 totalPages - K / totalPages。多 run 域结构：按段落做线性状态机——
+ * instrText 命中 → 找 separate → 其后第一个 w:t（可能在后续 run 里）改写，
+ * 遇 fldChar end 未找到则放弃该域。Word/WPS 更新域后的重算结果与缓存一致；
+ * 不更新域的查看器也显示正确页数。返回回填的域个数。等价 Python 的 _calibrate_part。
+ */
+/**
+ * 把 header/footer 部件里 NUMPAGES 类 fldSimple 域（`= NUMPAGES - K` 或纯 NUMPAGES）
+ * 的缓存结果回填为 totalPages - K / totalPages。Word/WPS 更新域后的重算结果与缓存
+ * 一致；不更新域的查看器也显示正确页数。返回回填的域个数。等价 Python 的 _calibrate_part。
+ */
 export function calibrateFieldCache(root: XEl, totalPages: number): number {
   let n = 0;
-  // 注意用 childEls（基于 childNodes）：XEl 类型是 DOM lib 的 Element，tsc 认得
-  // .children，但运行时是 @xmldom/xmldom——没有 .children，直接用会在生产路径崩。
-  for (const run of Array.from(root.getElementsByTagName('w:r'))) {
-    const instr = childEls(run).find((el) => el.tagName === 'w:instrText');
-    const raw = instr?.textContent?.trim();
-    if (!raw) continue;
-    const m = NUMPAGES_FIELD_RE.exec(raw);
+  for (const fld of Array.from(root.getElementsByTagName('w:fldSimple'))) {
+    const instr = (fld.getAttribute('w:instr') ?? '').trim();
+    const m = NUMPAGES_FIELD_RE.exec(instr);
     if (!m) continue;
     const offset = m[1] ? Number(m[1]) : 0;
-    let seenSeparate = false;
-    for (const el of childEls(run)) {
-      if (el.tagName === 'w:fldChar' && el.getAttribute('w:fldCharType') === 'separate') {
-        seenSeparate = true;
-      } else if (seenSeparate && el.tagName === 'w:t') {
-        setText(el, String(Math.max(0, totalPages - offset)));
-        n += 1;
-        break;
-      }
+    const t = Array.from(fld.getElementsByTagName('w:t'))[0];
+    if (t != null) {
+      setText(t, String(Math.max(0, totalPages - offset)));
+      n += 1;
     }
   }
   return n;
