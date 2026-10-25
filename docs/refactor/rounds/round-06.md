@@ -87,3 +87,19 @@ dist 已重建。**教训**：XEl 类型会骗过编译器，OOXML 层新代码�
 
 **环境注意**：本机 brew python3 无 pyyaml，parity/`spawnSync('python3')` 需
 `PATH="/usr/bin:$PATH"` 前置（/usr/bin/python3 有 yaml 6.0.3）。
+
+## 追记2（同日 · 接单实战暴露的域引擎缺陷，双端修复）
+
+亚马逊报告接单（jobs/work/2026-10-25-亚马逊床报告-四人分工/）实测出两条 LO 渲染事实：
+
+1. **LibreOffice 无头导出不计算页眉页脚里的 fldChar 复杂域**（无论单 run 还是多 run
+   结构），直接回显缓存值 → 每页页码一样；也**不计算 `= PAGE - K` 公式**。
+   fldSimple 的 PAGE / NUMPAGES 则正常计算。→ `_append_field`/`appendField` 改为
+   fldSimple；接单实践：N 用普通 PAGE + `pgNumType start=0`（封面计 0），
+   M 用 `= NUMPAGES - K` 公式（LO 回显缓存也可，因为缓存被校准为正确值）。
+2. **PDF 页数统计被书签大纲污染**：`max(/Count)` 会取到大纲 /Count（28）而非页数
+   （21）→ 改数 `/Type /Page` 页对象；另测页加**双次一致性**（冷启动分页抖动），
+   不一致转第三次取多数。
+
+双端 tsc/单测/对拍一致；作业件 21 页实测：封面无页脚、页2=第1页、页20=第19页共19页、
+页21（评分表）=第20页（用户口径：封面+评分表-2）。
