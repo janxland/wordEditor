@@ -92,22 +92,25 @@
 
 | 字段 | 值 |
 |---|---|
-| STATUS | **`收敛`**（第 05 轮判定，2026-10-04 15:52；**链条已停止，不再建第 06 轮**） |
-| CURRENT_ROUND | `05`（终轮） |
+| STATUS | **`收敛`**（第 06 轮复核维持，2026-10-25；**链条已停止，不再建第 07 轮**） |
+| CURRENT_ROUND | `06`（复核终轮） |
 | NEXT_AUTOMATION_ID | **无 —— 已收敛停链** |
 
-> ## ✅ 收敛判定（第 05 轮）
+> ## ✅ 收敛判定（第 06 轮 · 页脚功能并入后复核）
 >
-> 1. **四条机械口径 × 四个 target 全 0**：api-node 62/0/0/0、api-python 40/0/0、
->    frontend 79/0/0/0、desktop 2/0/0/0。剩余命中仅两类已判保留项：
->    **D20**（`DEFAULT_TEMPLATE_ID`，subprocess 边界）与 **D.devtool=3**（人工诊断脚本）。
-> 2. **覆盖已穷尽**：192 个 git 跟踪 `.ts/.tsx/.py` 逐条对账 —— 182 个在扫描根内被分析，
->    3 个 `.d.ts` 设计内排除，扫描根外 7 个全为构建配置/devtool 并已逐条定性。
->    **不存在第二个未被扫描的第一方源码树。**
-> 3. **Backlog OPEN = 0**（D01–D18 DONE / D19 CLOSED / D20 KEEP）。
+> 第 05 轮收敛后新增了页脚页码域功能（双引擎 `第N页 共M页` 默认偏移 + 公式域缓存
+> 自动校准）。用户要求"继续去冗余"，按重启流程执行第 06 轮：
 >
-> 第 05 轮唯一改动是**扫描器自身**（补登记 desktop target + 修 Electron preload 入口误报），
-> **产品代码零改动**。继续建链只会导致动设计内双引擎或顺手重构，均违反硬规则 → **停链**。
+> 1. **四 target 扫描与 05 轮基线逐项持平**（api-node 62/0/0/0、api-python 0/0/3devtool/1KEEP、
+>    frontend 79/0/0/0、desktop 2/0/0/0）——新功能未引入任何机械口径多例。
+> 2. **新符号定向审计零死码**：双引擎新增 16 个符号全部"定义+使用"（B/C 只扫
+>    export，故人工过一遍）；中间版旧名 `HAS_NUMPAGES_FORMULA_RE` 无残留
+>    （其触发条件缺陷已在线修复并双端端到端验证）。
+> 3. **跨引擎新事实 3 组两份已对账等价**（令牌 DSL 正则 / soffice 候选 / 默认偏移），
+>    登记 **D23 KEEP**（同 D20 跨进程口径）。
+> 4. E2/E3/E5 全绿；本轮零代码改动，E6 免做。
+>
+> **维持收敛，停止建链。** 详见 [round-06.md](rounds/round-06.md)。
 
 > **节奏（用户 2026-10-04 14:23 明确要求）**：轮间隔 **≤5 分钟**，不许排到几小时后。
 > 每轮最后一步用 `date -v+3M "+%Y-%m-%dT%H:%M"` 取真实时间建下一轮。
@@ -125,6 +128,7 @@
 | 03 | 扫描器 Vite 入口/别名/动态 import 误报修复 + devtool 单列；OOXML 命名空间 URI → `ooxml_ns` 单一定义 | 5/5 闭环 | [round-03.md](rounds/round-03.md) |
 | 04 | 默认模板兜底值 → `direct.DEFAULT_TEMPLATE_ID`（mcp_server 5 处字面量→0）；D19 深水口径评估后判定不值得做；双引擎 schema 顺序表逐项比对 | 3 条实质 + 1 项比对（扫描补不满 5 条） | [round-04.md](rounds/round-04.md) |
 | 05 | **收敛轮**：补登记第 4 个扫描 target `desktop`（前 4 轮从没扫过）+ 修 Electron preload 入口误报；192 文件逐条对账确认无 coverage 洞 | 2 条（**均为扫描器工具缺陷**，产品代码零改动） | [round-05.md](rounds/round-05.md) |
+| 06 | **重启复核轮**（页脚页码域功能并入后）：四 target 与基线持平 + 16 个新符号零死码 + 跨引擎 3 组事实对账登记 D23 | 0（复核确认，零代码改动） | [round-06.md](rounds/round-06.md) |
 
 > **注**：上表 5 轮的代码改动已归到一个 `refactor(dedup)` 提交、台账与规约归到一个 `docs` 提交，
 > 各轮正文里的「轮前 HEAD」是当时的真实历史记录，保留原值不必改写。
@@ -173,6 +177,7 @@
 | D20 | KEEP | C | `DEFAULT_TEMPLATE_ID` 两份：`direct.py`（定义）与 `pipeline/build.py`（subprocess 边界） | `direct.py`<br>`pipeline/build.py` | **KEEP**：`build.py` 被 `direct.py` 以 subprocess 调用，跨进程无法共享常量。**故意不加进扫描器 NOISE** —— 保持可报出，将来第 N 份出现时能被发现。改默认模板请改 `config/templates.json:default_template` | **KEEP** |
 | D21 | P1 | 工具 | **扫描器 `TARGETS` 漏登记 `apps/wordeditor-desktop`**：该目录 git 已跟踪（10 文件，含 `src/main.ts`+`src/preload.ts`），前 4 轮从未被扫描 → 「全 0」结论存在盲区 | `tools/singleton-scan.py` | **DONE**：`TARGETS` 增补 `desktop` 项。补后立刻暴露 D22 | **DONE** |
 | D22 | P1 | 工具 | `preload.ts` 被 A0/A 误报为孤岛/死模块 —— Electron 的 preload 由 `main.ts:178` 以**运行时路径字符串**注入（`preload: path.join(__dirname,'preload.js')`），静态 import 图看不到；且 `dead_modules()` 只按文件名兜底跳过入口，与 A0 用的完整入口集不一致 | `tools/singleton-scan.py` | **DONE**：新增 `electron_preload_entries()`（扫 `preload: … 'x.js'` 字符串引用，正则中间段须用 `[^\n]*?` 否则被 `path.join` 的逗号截断）；`dead_modules()` 改为共用 `entry_files()` 入口集。desktop A0 1→0 / A 1→0；三既有 target 数字全不变（证明放宽没吞掉真死模块） | **DONE** |
+| D23 | KEEP | C | 页脚页码功能（2026-10-25 引入）的跨引擎事实 3 组各两份：① 页脚令牌 DSL 正则 `PLACEHOLDER_RE`（主体逐字符一致）② soffice 候选路径清单 `SOFFICE_CANDIDATES`（探测集合等价）③ 默认偏移 `DEFAULT_PAGE_OFFSET=1` / `DEFAULT_PAGES_OFFSET=2` | `services/api-python/pipeline/apply_docx_header_footer.py`<br>`services/api-node/src/pipeline/ooxml/header-footer.ts`<br>`services/api-node/src/pipeline/stages/header-footer.ts` | **KEEP**：同 D20 跨进程口径，双引擎等价实现设计内两份，不加 NOISE（保持可报出，第 N 份出现时扫描器能发现）。改令牌 DSL / 偏移值 / soffice 候选须**两侧同步改**并跑双端验证 | **KEEP** |
 
 > 基线（2026-10-04 13:20）：api-node 70 文件 A0=8/A=4/B=0；api-python 39 文件 A=3/B+C=13。
 > **第 01 轮后（13:40）**：api-node 62 文件 **A0=0 / A=0 / B=0**；api-python **B+C 13→4**（剩 3 条 A = devtool KEEP）。
