@@ -211,3 +211,15 @@ title: 论文题目
 - 扫描除参考文献 `<a id="RefN"></a>` 锚点外的 HTML、Word 域代码、emoji、图片自动提示语和其他非论文内容。
 
 检查发现事实、数据或文献无法核验时，应修改为有证据支持的表述、删除不可靠内容或补充真实来源，不能用新的数字或书目信息掩盖问题。
+
+## 页码与页脚（构建参数，一键成品）
+
+学校模板要求"第N页 共M页"式页脚时，构建命令传 `--footer-text`，本项目已内置域方案，产物打开即正确，**禁止**在文档正文或页脚里写"请更新域""右键刷新页码"之类提示文字：
+
+- `--footer-text "第N页 共M页"`：裸 `N`/`M` 是带默认偏移的公式域——`N → = PAGE - 1`（扣封面）、`M → = NUMPAGES - 2`（扣封面+评分表），这是两个默认值，可直接用；
+- **实战口径（2026-10-25 接单验证）**：LibreOffice/WPS 预览不计算 `= PAGE - K` 公式（回显缓存），"第 N 页扣封面"的最稳做法是模板分节 `pgNumType start="0"`（封面计 0、页脚隐藏）+ 裸 `{page}`；M 用 `{pages-K}` 公式没问题（缓存会被自动校准为正确值，LO 就算不计算也显示正确）；
+- 前置页不同就显式写数字：`第{page-2}页 共{pages-5}页`（K 为任意非负整数，按实际封面/评分表/目录页数定，不做自动检测）；
+- `{page}` / `{pages}` 是原始 PAGE / NUMPAGES 域，一分不减，配合模板分节重启页码用；
+- 引擎在含 `= NUMPAGES - K` 公式域时自动校准：soffice 无头实测总页数→把域缓存值回填为实测值，预览器/WPS 兼容模式不更新域也显示正确页数（soffice 不在则跳过，不影响产物）。
+
+双引擎（api-python / api-node）行为等价；CLI（`we build --footer-text`）、MCP（`build_docx(footer_text=...)`）、HTTP 三条入口都通。实现见 `services/api-python/pipeline/apply_docx_header_footer.py` 与 `services/api-node/src/pipeline/ooxml/header-footer.ts`。
