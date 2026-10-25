@@ -29,7 +29,9 @@
       "styles_yaml": "templates/hutb-guanke/styles.yaml",
       "three_line_tables": true,
       "source": "user",
-      "note": "标题编号：一、→ 1.1 → 1.1.1 → 1.1.1.1（第一章中文数字）"
+      "note": "标题编号：一、→ 1.1 → 1.1.1 → 1.1.1.1（第一章中文数字）",
+      "cover_block": "templates/hutb-guanke/cover_block.xml",
+      "tail_block": "templates/hutb-guanke/tail_block.xml"
     },
     {
       "id": "hutb-xingce",
@@ -113,6 +115,42 @@
       "note": "学年论文专用：封面为「学 年 论 文 + 题目/学生姓名/学号/学院/专业班级/指导教师/职称/年月」，评审表为「湖南工商大学学年论文（课程设计）评审表」；reference.docx 按学校规范改页边距（上30 下25 左30 右20 mm）并加页眉「湖南工商大学学年论文（课程设计）」。编号体系同管科：一、→（一）→①"
     },
     {
+      "id": "hutb-shangye-lunli",
+      "name": "湖南工商大学 · 管科 · 商业伦理课程论文（附件封面评审表）",
+      "standalone": true,
+      "heading_numbering": "guanke",
+      "reference_doc": "templates/hutb-shangye-lunli/reference.docx",
+      "lua_filter": "templates/hutb-shared/markdown-to-docx.lua",
+      "extra_lua_filters": [
+        "templates/hutb-shared/zhengwen-style.lua",
+        "templates/hutb-shangye-lunli/ref-heading.lua"
+      ],
+      "styles_yaml": "templates/hutb-shangye-lunli/styles.yaml",
+      "three_line_tables": true,
+      "source": "derived",
+      "cover_block": "templates/hutb-shangye-lunli/cover_block.xml",
+      "tail_block": "templates/hutb-shangye-lunli/tail_block.xml",
+      "note": "《商业伦理与会计职业道德》课程论文（分组期中测试）：封面块与评审表块由附件 26.9 版 doc 转 docx 后按顶层元素字节切片搬入（cover body[0:16] + 分页段，tail body[36:40] 首段设段前分页），校徽 rId2 对应 cover_media/rId2.png；正文管科口径：题目黑体小三加粗居中，正文宋体小四行距固定22磅，标题一、→（一）→1.，参考文献另起一页。"
+    },
+    {
+      "id": "hutb-guanke-qizhong",
+      "name": "湖南工商大学 · 管科 · 期中课程论文（含封面评审表）",
+      "standalone": true,
+      "heading_numbering": "guanke",
+      "reference_doc": "templates/hutb-guanke-qizhong/reference.docx",
+      "lua_filter": "templates/hutb-shared/markdown-to-docx.lua",
+      "extra_lua_filters": [
+        "templates/hutb-shared/zhengwen-style.lua",
+        "templates/hutb-guanke-qizhong/ref-heading.lua"
+      ],
+      "styles_yaml": "templates/hutb-guanke-qizhong/styles.yaml",
+      "three_line_tables": true,
+      "source": "derived",
+      "cover_block": "templates/hutb-guanke-qizhong/cover_block.xml",
+      "tail_block": "templates/hutb-guanke-qizhong/tail_block.xml",
+      "note": "期中课程论文（习近平经济思想概论等）：封面/尾页复用 hutb-guanke-fengmian 块（字节级改造：封面标题改「期中课程论文」+课程名行，尾表标题改「湖南工商大学课程论文评审表」，其余字段/评审意见/成绩结构原样保留）；正文题目黑体三号加粗居中，正文宋体小四行距固定22磅，标题 一、→（一）→1.。"
+    },
+    {
       "id": "apa7",
       "name": "APA 7th edition（英文论文 / 文章评述）",
       "standalone": true,
@@ -158,6 +196,24 @@
       "cover_block": "templates/hutb-shehui-diaocha/cover_block.xml",
       "tail_block": "templates/hutb-shehui-diaocha/tail_block.xml",
       "note": ""
+    },
+    {
+      "id": "hutb-guanke-qimo",
+      "name": "湖南工商大学 · 管科 · 期末课程论文（含封面评审表）",
+      "standalone": true,
+      "heading_numbering": "guanke",
+      "reference_doc": "templates/hutb-guanke-qimo/reference.docx",
+      "lua_filter": "templates/hutb-shared/markdown-to-docx.lua",
+      "extra_lua_filters": [
+        "templates/hutb-shared/zhengwen-style.lua",
+        "templates/hutb-guanke-qimo/ref-heading.lua"
+      ],
+      "styles_yaml": "templates/hutb-guanke-qimo/styles.yaml",
+      "three_line_tables": true,
+      "source": "derived",
+      "cover_block": "templates/hutb-guanke-qimo/cover_block.xml",
+      "tail_block": "templates/hutb-guanke-qimo/tail_block.xml",
+      "note": "期末课程论文（跨境电商运营管理等）：复用 hutb-guanke-qizhong 全套块与样式，封面标题改「期末课程论文」+课程名行《跨境电商运营管理》，题目/姓名/学号/年月已按詹奕 2301070160 预填（学院/专业班级留白手填）；正文样式同期中：题目黑体三号加粗居中，正文宋体小四固定22磅，标题 一、→（一）→1.。"
     }
   ]
 }

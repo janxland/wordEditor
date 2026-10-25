@@ -25,7 +25,9 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -408,6 +410,162 @@ def inject_cover(docx_path: Path, cover_dir: Path) -> Path:
 def inject_tail(docx_path: Path, tail_dir: Path) -> Path:
     """把尾部评分表块注入 docx 末尾（前置分页符）。"""
     return _inject_block(docx_path, tail_dir, "tail", "end")
+
+
+# ───────────── {sectionpages} 页脚：三节页码手术 ─────────────
+# 「第N页 共M页」且 N 排除封面、M 扣封面+尾表的排版正解：
+#   封面 / 正文 / 尾表各自成节——封面与尾表节无页眉页脚引用（无页码），
+#   正文节 pgNumType start=1 + 页脚「第{page}页 共{sectionpages}页」
+#   （PAGE / SECTIONPAGES 均为热域，Word/WPS 原生计算，无公式无书签；
+#    LO 不计算 SECTIONPAGES，按"尾表起始页-2"实测回填缓存兜底）。
+# 前置：inject_cover / inject_tail 已执行（文档恰含两个注入分页符段落）。
+
+_SLIM_SPACING = ('<w:spacing w:before="0" w:after="0" w:line="14" w:lineRule="exact"/>'
+                 '<w:rPr><w:sz w:val="2"/><w:szCs w:val="2"/></w:rPr>')
+
+
+def _part_text(xml_bytes: bytes) -> str:
+    return "".join(re.findall(r"<w:t[^>]*>([^<]*)</w:t>", xml_bytes.decode("utf-8")))
+
+
+def make_page_number_sections(docx_path: Path, footer_text: str) -> Path:
+    """把"封面+正文+尾表"切成三节并写入页码页脚；返回 docx_path。
+
+    footer_text 支持 {page}/{sectionpages} 等令牌（经 apply_docx_header_footer
+    的 _replace_part 渲染为域）。执行后自动实测页数回填 SECTIONPAGES 缓存。
+    """
+    import apply_docx_header_footer as ahf  # noqa: E402 局部引用避免环
+
+    with zipfile.ZipFile(docx_path) as z:
+        entries = {n: z.read(n) for n in z.namelist()}
+    doc = entries["word/document.xml"].decode("utf-8")
+
+    # 几何参数从现有 sectPr 原样拷贝
+    sect = re.search(r"<w:sectPr.*?</w:sectPr>", doc, re.S).group(0)
+    geom = "".join(re.findall(r"<w:pgSz[^>]*/>|<w:pgMar[^>]*/>|<w:cols[^>]*/>|<w:docGrid[^>]*/>", sect))
+
+    # rId 解析：空 footer 给封面/尾表节，非空 footer 承载页码域，非空 header 给正文节
+    rels = entries["word/_rels/document.xml.rels"].decode("utf-8")
+    footers, headers = {}, {}
+    for rid, tgt in re.findall(r'Id="(rId\d+)"[^>]*Target="((?:footer|header)\d+\.xml)"', rels):
+        part = "word/" + tgt
+        if part in entries:
+            (footers if tgt.startswith("footer") else headers)[rid] = part
+    field_footer = next((r for r, p in footers.items() if _part_text(entries[p])), None)
+    assert field_footer, "模板缺少带内容的 footer 部件"
+    field_header = next((r for r, p in headers.items() if _part_text(entries[p])), None)
+    # 空 footer：优先找现成的；build.py 会把页码写进所有 footer 部件，故必要时清空一个
+    empty_footer = next((r for r, p in footers.items()
+                         if r != field_footer and not _part_text(entries[p])), None)
+    if empty_footer is None:
+        spare = next(r for r, p in footers.items() if r != field_footer)
+        root_m = re.match(r"(<w:ftr[^>]*>).*(</w:ftr>)",
+                          entries[footers[spare]].decode("utf-8"), re.S)
+        entries[footers[spare]] = (root_m.group(1) + root_m.group(2)).encode("utf-8")
+        empty_footer = spare
+    field_footer_part = footers[field_footer]
+
+    # 注入分页符段落：兼容两种形态——raw 路径带宋体 rPr 的完整版，与
+    # lxml 路径（<cover> 根块）的极简版 <w:p><w:r><w:br .../></w:r></w:p>
+    break_re = re.compile(
+        r'<w:p[^>]*>(?:(?!</w:p>).)*?<w:br w:type="page"/>(?:(?!</w:p>).)*?</w:p>', re.S)
+    breaks = list(break_re.finditer(doc))
+    assert len(breaks) == 2, f"预期 2 个注入分页符段落，实际 {len(breaks)}"
+
+    # relationship 前缀按文档实际用（lxml 序列化可能把 r: 改名 ns4:）
+    rid_pfx = (re.findall(r'xmlns:(\w+)="[^"]*officeDocument/2006/relationships"', doc[:3000])
+               or ["r"])[0]
+
+    slim = ('<w:p><w:pPr>' + _SLIM_SPACING +
+            f'<w:sectPr>{geom}</w:sectPr></w:pPr></w:p>')
+    content_refs = (f'<w:headerReference {rid_pfx}:id="{field_header}" w:type="default"/>'
+                    if field_header else "") + \
+                   f'<w:footerReference {rid_pfx}:id="{field_footer}" w:type="default"/>'
+    content = ('<w:p><w:pPr>'
+               f'<w:sectPr>{content_refs}'
+               '<w:pgNumType w:start="1"/>'
+               f'{geom}</w:sectPr></w:pPr></w:p>')
+    # 第 1 个分页符（封面后）→ 封面节尾；第 2 个（尾表前）→ 正文节尾。
+    # 从后往前按位置替换（先换第 2 个，避免偏移失效）
+    b2, b1 = breaks[1], breaks[0]
+    doc = doc[:b2.start()] + content + doc[b2.end():]
+    doc = doc[:b1.start()] + slim + doc[b1.end():]
+
+    # 尾表节（body 级 sectPr = 最后一个）：补默认页眉/空页脚引用，
+    # 否则继承正文节页脚 → 评分表会显示页码
+    sects = list(re.finditer(r"<w:sectPr.*?</w:sectPr>", doc, re.S))
+    tail = sects[-1].group(0)
+    if f'{rid_pfx}:id="{field_footer}"' in tail:
+        # 尾节 default footer 指向页码页脚 → 换成空 footer；header 同理补齐或保持
+        tail2 = re.sub(
+            f'(<w:footerReference[^>]*?){rid_pfx}:id="{field_footer}"([^>]*?w:type="default"[^>]*/>)',
+            f'\\g<1>{rid_pfx}:id="{empty_footer}"\\g<2>', tail)
+        assert tail2 != tail, "尾节 default footer 替换未命中"
+        doc = doc[:sects[-1].start()] + tail2 + doc[sects[-1].end():]
+
+    # 页码域写入承载 footer（fldSimple：LO 可算 PAGE，SECTIONPAGES 回显缓存）
+    parts = dict(entries)
+    parts["word/document.xml"] = doc.encode("utf-8")
+    parts[footers[field_footer]] = ahf._replace_part(parts[footers[field_footer]], footer_text, "center", "center")
+
+    fd, tmp = tempfile.mkstemp(suffix=".docx", dir=str(docx_path.parent))
+    os.close(fd)
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in parts.items():
+            z.writestr(name, data)
+    shutil.move(tmp, docx_path)
+
+    # SECTIONPAGES 缓存校准：转 1 次 PDF，数页 + 定位正文节首页与尾表页
+    scoring = None
+    scoring_meta = {}
+    pt = shutil.which("pdftotext") or "/Users/Admin1/homebrew/bin/pdftotext"
+    soffice = shutil.which("soffice") or "/Applications/LibreOffice.app/Contents/MacOS/soffice"
+    with tempfile.TemporaryDirectory() as td:
+        try:
+            subprocess.run([soffice, "--headless", "--convert-to", "pdf",
+                            "--outdir", td, str(docx_path)],
+                           capture_output=True, timeout=240, check=True)
+            pdfs = list(Path(td).glob("*.pdf"))
+            if pdfs:
+                n_pages = len(re.findall(rb"/Type\s*/Page(?![a-zA-Z])", pdfs[0].read_bytes()))
+                alltxt = subprocess.run([pt, str(pdfs[0]), "-"], capture_output=True, timeout=120)
+                # 评审表前的分页符即正文节尾 → 用逐页表单定位（仅首页标记）
+                first_no1 = None
+                for p in range(1, n_pages + 1):
+                    r = subprocess.run([pt, "-f", str(p), "-l", str(p), str(pdfs[0]), "-"],
+                                       capture_output=True, timeout=60)
+                    txt = r.stdout.decode("utf-8", "ignore")
+                    if first_no1 is None and re.search(r"第\s*1\s*页", txt):
+                        first_no1 = p  # 正文节首页（封面节页数 = first_no1 - 1）
+                    if "评审表" in txt:
+                        scoring = p
+                        break
+                if scoring and first_no1:
+                    scoring_meta["first_no1"] = first_no1
+        except (subprocess.SubprocessError, OSError):
+            pass
+    if scoring:
+        # 正文节 = [第一个显示"第1页"的物理页, 尾表前一页]；探测失败退化为 scoring-2
+        section_pages = (scoring - scoring_meta["first_no1"]) if scoring_meta.get("first_no1") \
+            else scoring - 2
+        with zipfile.ZipFile(docx_path) as z:
+            entries = {n: z.read(n) for n in z.namelist()}
+        fx = entries[field_footer_part].decode("utf-8")
+        fx2 = re.sub(r'(<w:fldSimple w:instr=" SECTIONPAGES ">.*?)<w:t[^>]*>[^<]*</w:t>',
+                     r"\1<w:t>" + str(section_pages) + "</w:t>", fx, flags=re.S)
+        assert fx2 != fx, "SECTIONPAGES 缓存回填未命中"
+        entries[field_footer_part] = fx2.encode("utf-8")
+        fd, tmp = tempfile.mkstemp(suffix=".docx", dir=str(docx_path.parent))
+        os.close(fd)
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+            for name, data in entries.items():
+                z.writestr(name, data)
+        shutil.move(tmp, docx_path)
+        print(f"[page-sections] 评审表起始于第 {scoring} 页，"
+              f"SECTIONPAGES 缓存 → {section_pages}")
+    else:
+        print("[page-sections] 未定位尾表页，SECTIONPAGES 缓存保持占位值")
+    return docx_path
 
 
 # ---------------------------------------------------------------- 模板复刻

@@ -107,6 +107,14 @@ def build_to_workspace(
             src = workspace / sub
             if src.is_dir():
                 shutil.copytree(src, job / sub)
+        # {sectionpages} 页脚：三节手术在块注入后做（clone_core.make_page_number_sections）；
+        # 先从 extra_args 摘除，避免 build.py 把页码写进所有 footer 部件
+        sect_footer = None
+        if "--footer-text" in (extra_args or []):
+            i = extra_args.index("--footer-text")
+            if i + 1 < len(extra_args) and "{sectionpages" in extra_args[i + 1]:
+                sect_footer = extra_args[i + 1]
+                del extra_args[i:i + 2]
         cmd = [
             sys.executable, str(PIPELINE / "build.py"),
             "-i", str(job / md.name),
@@ -135,6 +143,9 @@ def build_to_workspace(
                     inject_cover(produced, (ROOT / entry["cover_block"]).parent)
                 if entry.get("tail_block"):
                     inject_tail(produced, (ROOT / entry["tail_block"]).parent)
+                if sect_footer:
+                    from clone_core import make_page_number_sections
+                    make_page_number_sections(produced, sect_footer)
             except ImportError:
                 print("⚠ clone_core 不可用，跳过封面/评审表注入")
         shutil.copy2(produced, out)
