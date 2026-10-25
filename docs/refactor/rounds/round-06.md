@@ -63,3 +63,27 @@
 ## 提交范围
 
 只 `git add` 本轮改到的 2 个文件：`docs/refactor/rounds/round-06.md`、`docs/refactor/ITERATION-STATE.md`。
+
+---
+
+## 追记（同日 · 双引擎对账，用户触发）
+
+**A 令牌映射对拍**：6 组文案（{page}/{pages}/{page-K}/{pages-K}/N/M/混合）双端生成域指令
+序列逐条一致（tsx 直调 `applyHeaderFooter` vs `_append_template`）。
+
+**B 校准对拍**：同一真实结构 XML（每域独立 run）喂 `calibrateFieldCache` /
+`_calibrate_part`，total=18 → 双端 count=2、caches=['15','18'] 完全一致。
+
+**C HTTP 入口**：Node `options` 泛型透传（BuildOptions 已含 footerText）→ runBuild →
+自动校准；Python app.py 显式映射表 → build.py → 自动校准。字段名一致（camelCase）✓。
+
+**D parity full 实跑**：`--footer-text "第N页 共M页"` 完整双链路，**全部件语义一致 ✅**
+（含 6 个 footer）；双端 `= NUMPAGES - 2` 域缓存值均为 34（36 页 − 2）。
+
+**对账抓出并修复 1 个真 bug（Node）**：`calibrateFieldCache` 曾用 `run.children`——
+`XEl = Element` 是 DOM lib 类型，tsc 认得，但运行时是 @xmldom/xmldom（只有
+`childNodes` 无 `children`）→ 生产路径自动校准必崩。已改用项目 `childEls()` 并留注释；
+dist 已重建。**教训**：XEl 类型会骗过编译器，OOXML 层新代码一律用 xml.ts 的 util。
+
+**环境注意**：本机 brew python3 无 pyyaml，parity/`spawnSync('python3')` 需
+`PATH="/usr/bin:$PATH"` 前置（/usr/bin/python3 有 yaml 6.0.3）。
