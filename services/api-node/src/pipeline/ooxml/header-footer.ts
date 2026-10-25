@@ -30,7 +30,8 @@ export const HEADER_FOOTER_PART_RE = /^word\/(header|footer)\d*\.xml$/;
 const HORIZONTAL_ALIGNS = new Set(['left', 'center', 'right', 'both', 'distribute']);
 const VERTICAL_ALIGNS = new Set(['top', 'center', 'baseline', 'bottom', 'auto']);
 
-const PLACEHOLDER_RE = /\{(page|pages)(?:-(\d+))?\}|(?<![A-Za-z])([NM])(?![A-Za-z])/g;
+const PLACEHOLDER_RE =
+  /\{(page|pages|sectionpages)(?:-(\d+))?\}|(?<![A-Za-z])([NM])(?![A-Za-z])/g;
 
 /** 裸令牌 N / M 的默认前置页偏移：N 扣封面（n=1），M 扣封面+评分表（m=2）。 */
 export const DEFAULT_PAGE_OFFSET = 1;
@@ -74,6 +75,10 @@ export function applyHeaderFooter(root: XEl, text: string, aligns: Alignments): 
       appendField(paragraph, match[2] != null ? `= PAGE - ${match[2]}` : 'PAGE');
     } else if (token === 'pages') {
       appendField(paragraph, match[2] != null ? `= NUMPAGES - ${match[2]}` : 'NUMPAGES');
+    } else if (token === 'sectionpages') {
+      // 本节页数（热域）。"共 M 页扣前置页"的正解：分节后 M=SECTIONPAGES，
+      // 避开 Word 把公式里的 NUMPAGES 当书签名而报「错误！未定义书签」。
+      appendField(paragraph, 'SECTIONPAGES');
     } else if (token === 'N') {
       appendField(paragraph, `= PAGE - ${DEFAULT_PAGE_OFFSET}`);
     } else {

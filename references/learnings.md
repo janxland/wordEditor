@@ -62,3 +62,13 @@ Word 域公式 `{ = NUMPAGES - K }` 能让"共 M 页"自动减掉封面/评分�
 
 落点：`apply_docx_header_footer.py`（fldSimple + _calibrate_part + measure 双次）、
 `api-node header-footer.ts`（同构）。
+
+### 2026-10-25 补：Word 公式域「未定义书签」坑
+
+`<w:fldSimple w:instr="= NUMPAGES - 2">` 在真机 Word 显示「错误！未定义书签，
+NUMPAGES」——Word 把公式里的 NUMPAGES 当书签名（fldSimple instr 是纯文本，
+嵌套域只能用 fldChar 结构）。"共 M 页扣前置页"的排版正解是**分节 + SECTIONPAGES
+热域**：封面/评分表各自成节，正文节 `pgNumType start=1`，页脚
+`第{page}页 共{sectionpages}页`——全程无公式。节尾段落（pPr 挂 sectPr）要压成
+1 磅行高，否则把正文挤出一页。LO 不计算 SECTIONPAGES（回显缓存），缓存按
+"评审表起始页-2"实测回填。

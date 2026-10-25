@@ -25,7 +25,9 @@ from ooxml_util import NS, W, XML, q  # noqa: E402
 
 
 PART_RE = re.compile(r"^word/(header|footer)\d*\.xml$")
-PLACEHOLDER_RE = re.compile(r"\{(page|pages)(?:-(\d+))?\}|(?<![A-Za-z])([NM])(?![A-Za-z])")
+PLACEHOLDER_RE = re.compile(
+    r"\{(page|pages|sectionpages)(?:-(\d+))?\}|(?<![A-Za-z])([NM])(?![A-Za-z])"
+)
 
 # 裸令牌 N / M 的默认前置页偏移：N 扣封面（n=1），M 扣封面+评分表（m=2）。
 DEFAULT_PAGE_OFFSET = 1
@@ -85,6 +87,11 @@ def _field_instruction(kind: str, offset: str | None) -> str:
         return "PAGE" if offset is None else f"= PAGE - {offset}"
     if kind == "pages":
         return "NUMPAGES" if offset is None else f"= NUMPAGES - {offset}"
+    if kind == "sectionpages":
+        # 本节页数（热域，Word/WPS 原生计算）。"共 M 页扣前置页"的正解：
+        # 分节后 M=SECTIONPAGES，避开 Word 把公式里的 NUMPAGES 当书签名
+        # 而报「错误！未定义书签」的坑（fldSimple instr 是纯文本，装不下嵌套域）。
+        return "SECTIONPAGES"
     if kind == "N":
         return f"= PAGE - {DEFAULT_PAGE_OFFSET}"
     return f"= NUMPAGES - {DEFAULT_PAGES_OFFSET}"
